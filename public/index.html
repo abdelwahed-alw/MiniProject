@@ -88,22 +88,24 @@
         });
 
         if (currentTab === 'register') {
+          const data = await res.json();
           if (res.ok) {
-            // auto-login after register
-            const loginRes = await fetch('/api/auth/login', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(body)
-            });
-            if (loginRes.ok) {
-              const data = await loginRes.json();
-              localStorage.setItem('token', data.token);
-              localStorage.setItem('userId', data.userId);
-              window.location.href = '/tasks.html';
-            }
+            emailInput.value = body.email;
+            passwordInput.value = '';
+            confirmInput.value = '';
+            // Switch to login tab
+            tabs.forEach(t => t.classList.remove('active'));
+            tabs[0].classList.add('active');
+            currentTab = 'login';
+            registerFields.classList.add('hidden');
+            submitBtn.textContent = 'Login';
+            errorMsg.className = 'form-error';
+            errorMsg.textContent = 'Account created! Check your email and log in above.';
+            errorMsg.style.color = '#16a34a';
+            errorMsg.classList.remove('hidden');
           } else {
-            const data = await res.json();
             errorMsg.textContent = data.error || 'Registration failed';
+            errorMsg.style.color = '#ef4444';
             errorMsg.classList.remove('hidden');
           }
           return;
@@ -112,6 +114,7 @@
         const data = await res.json();
         if (!res.ok) {
           errorMsg.textContent = data.error || 'Login failed';
+          errorMsg.style.color = '#ef4444';
           errorMsg.classList.remove('hidden');
           return;
         }
@@ -120,6 +123,7 @@
         localStorage.setItem('userId', data.userId);
         window.location.href = '/tasks.html';
       } catch (err) {
+        errorMsg.style.color = '#ef4444';
         errorMsg.textContent = 'Network error. Is the server running?';
         errorMsg.classList.remove('hidden');
       }
