@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My Tasks</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="header">
+    <h1>My Tasks</h1>
+    <div class="header-right">
+      <span class="user-email" id="userEmail"></span>
+      <button class="btn btn-secondary btn-sm" onclick="logout()">Logout</button>
+    </div>
+  </div>
+
+  <div class="container">
+    <div class="add-task-card">
+      <h2>Add New Task</h2>
+      <form class="add-task-form" id="addTaskForm">
+        <div class="form-group">
+          <input type="text" id="taskTitle" placeholder="Task title" required>
+        </div>
+        <div class="form-group">
+          <input type="text" id="taskDesc" placeholder="Description (optional)">
+        </div>
+        <button type="submit" class="btn btn-primary" style="width:auto;padding:10px 24px">Add</button>
+      </form>
+    </div>
+
+    <div class="task-list" id="taskList"></div>
+
+    <div class="pagination" id="pagination">
+      <button class="btn btn-secondary btn-sm" id="prevPage" onclick="changePage(-1)">Previous</button>
+      <span id="pageInfo">Page 1</span>
+      <button class="btn btn-secondary btn-sm" id="nextPage" onclick="changePage(1)">Next</button>
+    </div>
+
+    <div class="empty-state hidden" id="emptyState">
+      <p>No tasks yet</p>
+      <p class="sub">Create your first task above</p>
+    </div>
+  </div>
+
+  <script>
+    const API = '/api/tasks';
+    let currentPage = 1;
+    let totalTasks = 0;
+    const limit = 10;
+
+    function getToken() {
+      const token = localStorage.getItem('token');
+      if (!token) window.location.href = '/';
+      return token;
+    }
+
+    function logout() {
+      localStorage.removeItem('token');
+      localStorage.removeItem('userId');
+      window.location.href = '/';
+    }
+
+    async function apiFetch(url, options = {}) {
+      const token = getToken();
+      const res = await fetch(url, {
+        ...options,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+          ...options.headers
+        }
+      });
+      if (res.status === 401) {
+        logout();
+        return null;
+      }
+      if (res.status === 204) return null;
+      return res.json();
+    }
+
+    function renderTask(task) {
+      const div = document.createElement('div');
+      div.className = 'task-item';
+      div.dataset.id = task.id;
+      div.innerHTML = `
+        <div class="task-check ${task.completed ? 'completed' : ''}" onclick="toggleTask('${task.id}', ${!task.completed})">
+          ${task.completed ? '✓' : ''}
+        </div>
+        <div class="task-content">
+          <div class="task-title ${task.completed ? 'completed-text' : ''}">${escapeHtml(task.title)}</div>
+          ${task.description ? `<div class="task-desc">${escapeHtml(task.description)}</div>` : ''}
+        </div>
+        <div class="task-actions">
+          <button class="btn btn-secondary btn-sm" onclick="editTask('${task.id}')">Edit</button>
+          <button class="btn btn-danger btn-sm" onclick="deleteTask('${task.id}')">Delete</button>
+        </div>
+      `;
+      return div;
+    }
+
+    function escapeHtml(text) {
+      const d = document.createElement('div');
+      d.textContent = text;
+      return d.innerHTML;
+    }
+
+    async function loadTasks() {
+      const data = await apiFetch(`${API}?page=${currentPage}&limit=${limit}`);
+      if (!data) return;
+
+      const list = document.getElementById('taskList');
+      const empty = document.getElementById('emptyState');
+      const pagination = document.getElementById('pagination');
+
+      list.innerHTML = '';
+      totalTasks = data.total;
+
+      if (data.tasks.length === 0) {
+        empty.classList.remove('hidden');
+        pagination.classList.add('hidden');
+        return;
+      }
+
+      empty.classList.add('hidden');
+      pagination.classList.remove('hidden');
+
+      data.tasks.forEach(task => {
+        list.appendChild(renderTask(task));
+      });
+
+      document.getElementById('pageInfo').textContent = `Page ${data.page} of ${Math.max(1, Math.ceil(data.total / data.limit))}`;
+      document.getElementById('prevPage').disabled = data.page <= 1;
+      document.getElementById('nextPage').disabled = data.page >= Math.ceil(data.total / data.limit);
+    }
+
+    function changePage(delta) {
+      const totalPages = Math.ceil(totalTasks / limit);
+      const newPage = currentPage + delta;
+      if (newPage < 1 || newPage > totalPages) return;
+      currentPage = newPage;
+      loadTasks();
+    }
+
+    async function toggleTask(id, completed) {
+      await apiFetch(`${API}/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ completed })
+      });
+      loadTasks();
+    }
+
+    async function deleteTask(id) {
+      if (!confirm('Delete this task?')) return;
+      await apiFetch(`${API}/${id}`, { method: 'DELETE' });
+      // If we deleted the last item on the page, go back one page
+      if (totalTasks > 1 && totalTasks % limit === 1 && currentPage > 1) {
+        currentPage--;
+      }
+      loadTasks();
+    }
+
+    function editTask(id) {
+      const item = document.querySelector(`.task-item[data-id="${id}"]`);
+      const content = item.querySelector('.task-content');
+      const title = content.querySelector('.task-title').textContent;
+      const descEl = content.querySelector('.task-desc');
+      const desc = descEl ? descEl.textContent : '';
+
+      content.innerHTML = `
+        <div class="edit-inline">
+          <input type="text" id="editTitle" value="${escapeHtml(title)}" placeholder="Title">
+          <textarea id="editDesc" rows="2" placeholder="Description">${escapeHtml(desc)}</textarea>
+          <div class="edit-actions">
+            <button class="btn btn-primary btn-sm" onclick="saveEdit('${id}')">Save</button>
+            <button class="btn btn-secondary btn-sm" onclick="loadTasks()">Cancel</button>
+          </div>
+        </div>
+      `;
+    }
+
+    async function saveEdit(id) {
+      const item = document.querySelector(`.task-item[data-id="${id}"]`);
+      const title = item.querySelector('#editTitle').value;
+      const desc = item.querySelector('#editDesc').value;
+
+      if (!title.trim()) return;
+
+      await apiFetch(`${API}/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ title, description: desc })
+      });
+      loadTasks();
+    }
+
+    // Add task form
+    document.getElementById('addTaskForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const title = document.getElementById('taskTitle').value;
+      const desc = document.getElementById('taskDesc').value;
+
+      await apiFetch(API, {
+        method: 'POST',
+        body: JSON.stringify({ title, description: desc })
+      });
+
+      document.getElementById('taskTitle').value = '';
+      document.getElementById('taskDesc').value = '';
+      // Go to first page to see the new task
+      currentPage = 1;
+      loadTasks();
+    });
+
+    // Init
+    loadTasks();
+  </script>
+</body>
+</html>
